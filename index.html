@@ -1,0 +1,964 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>礦工小地鼠・打地鼠</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center;
+    background: #ff9e5e; position: relative;
+    font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif; color: #4a3322;
+    user-select: none;
+  }
+  h1 { margin: 18px 0 6px; font-size: 32px; letter-spacing: 2px; }
+  .hud { display: flex; gap: 16px; margin: 6px 0 14px; }
+  .box { background: #fff; border-radius: 16px; padding: 8px 22px; box-shadow: 0 3px 0 #0002; text-align: center; min-width: 110px; }
+  .box small { display: block; font-size: 14px; color: #8a6a50; }
+  .box b { font-size: 30px; }
+  #time.low { color: #e03c3c; }
+  .board {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+    width: min(92vw, 520px); padding: 16px; border-radius: 24px;
+    background: #6fc15a; box-shadow: 0 6px 0 #4c9a3c;
+  }
+  .cell { position: relative; aspect-ratio: 1 / 1; cursor: crosshair; }
+  .hole-back { position: absolute; left: 8%; right: 8%; bottom: 8%; height: 30%; background: #3a2414; border-radius: 50%; }
+  .wrap { position: absolute; left: 0; right: 0; top: 0; bottom: 23%; overflow: hidden; }
+  .mole {
+    position: absolute; left: 14%; right: 14%; bottom: 0; height: 88%;
+    transform: translateY(105%); transition: transform .14s ease-out; pointer-events: none;
+  }
+  .mole svg { width: 100%; height: 100%; display: block; }
+  .cell.up .mole { transform: translateY(8%); pointer-events: auto; }
+  .cell.hit .mole { transform: translateY(60%) rotate(-6deg); transition-duration: .1s; }
+  /* 金色地鼠：超大隻（往上、往左右撐出格子）＋金光＋脈動 */
+  .cell.gold-big { z-index: 3; }
+  .cell.gold-big .wrap { left: -12%; right: -12%; top: -30%; }
+  .cell.gold-big .mole { left: 0; right: 0; height: 100%;
+    filter: drop-shadow(0 0 8px #ffd23f) drop-shadow(0 0 20px #ff9d00); }
+  .cell.gold-big.up:not(.hit) .mole svg { transform-origin: 50% 100%; animation: goldPulse .45s ease-in-out infinite alternate; }
+  @keyframes goldPulse { from { transform: scale(1); } to { transform: scale(1.06); } }
+  /* 炸彈：超大顆、一直抖動像快要爆炸（闖關第 3 關） */
+  .cell.bomb-big { z-index: 3; }
+  .cell.bomb-big .wrap { left: -10%; right: -10%; top: -26%; }
+  .cell.bomb-big .mole { left: 0; right: 0; height: 100%; filter: drop-shadow(0 0 10px #ff3b30); }
+  .cell.bomb-big.up:not(.hit) .mole svg { transform-origin: 50% 100%; animation: bombTick .28s ease-in-out infinite alternate; }
+  @keyframes bombTick { from { transform: scale(1) rotate(-3deg); } to { transform: scale(1.07) rotate(3deg); } }
+  /* 闖關打擊：主題小表情飛散（只動畫面） */
+  .burst { position: absolute; left: 50%; top: 40%; font-size: 24px; pointer-events: none; z-index: 4;
+    animation: burst .7s ease-out forwards; }
+  @keyframes burst { from { transform: translate(-50%, -50%) scale(.4); opacity: 1; }
+    to { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1.3); opacity: 0; } }
+
+  /* 闖關背景：三關各有動態場景（疊在夏威夷背景之上；關閉動態效果或系統要求減少動態時靜止） */
+  #lvBg { position: fixed; inset: 0; z-index: -1; display: none; overflow: hidden; pointer-events: none; }
+  body.lv-grass #lvBg, body.lv-forest #lvBg, body.lv-snow #lvBg { display: block; }
+  body.dark #lvBg { filter: brightness(.55) saturate(.9); }
+  #lvBg .lb { position: absolute; inset: 0; display: none; }
+  body.lv-grass #lvBg .lb-grass, body.lv-forest #lvBg .lb-forest, body.lv-snow #lvBg .lb-snow { display: block; }
+  .lb-grass { background: linear-gradient(#4fc3ff 0%, #b8ecff 58%, #8fdc6a 58.2%, #4fb83c 100%); }
+  .lb-forest { background: linear-gradient(#0b2e22 0%, #1b6a45 62%, #0a2a1a 100%); }
+  .lb-snow { background: linear-gradient(#0b1f4d 0%, #3a74c9 52%, #dff1ff 100%); }
+  #lvBg .p { position: absolute; top: 0; line-height: 1; animation-iteration-count: infinite; animation-timing-function: linear; will-change: transform; }
+  #lvBg .fall { animation-name: fall; }
+  @keyframes fall { 0% { transform: translate(0, -12vh) rotate(0); } 50% { transform: translate(28px, 50vh) rotate(180deg); }
+    100% { transform: translate(-12px, 112vh) rotate(360deg); } }
+  #lvBg .cloud { left: 0 !important; animation-name: drift; }
+  @keyframes drift { from { transform: translateX(-30vw); } to { transform: translateX(130vw); } }
+  #lvBg .bfly { animation-name: flutter; animation-timing-function: ease-in-out; }
+  @keyframes flutter { 0%,100% { transform: translate(0,0) rotate(-8deg); } 25% { transform: translate(18vw,-7vh) rotate(8deg); }
+    50% { transform: translate(8vw,5vh) rotate(-8deg); } 75% { transform: translate(-7vw,-3vh) rotate(8deg); } }
+  #lvBg .sun { left: auto !important; right: 6%; top: 4%; animation-name: spin; }
+  #lvBg .hill { position: absolute; bottom: -20vh; width: 75vw; height: 42vh; border-radius: 50%; background: #7ad65a; }
+  #lvBg .tree { top: auto; bottom: -4%; transform-origin: 50% 100%; animation-name: sway; animation-timing-function: ease-in-out; animation-direction: alternate; }
+  @keyframes sway { from { transform: rotate(-3deg); } to { transform: rotate(3deg); } }
+  #lvBg .ff { animation-name: glow; animation-timing-function: ease-in-out; }
+  @keyframes glow { 0%,100% { opacity: .1; transform: translate(0,0); } 50% { opacity: 1; transform: translate(24px,-34px); } }
+  #lvBg .fog { position: absolute; left: -30%; width: 160%; height: 32vh; background: radial-gradient(ellipse, #ffffff44, transparent 70%);
+    animation: fogMove 14s ease-in-out infinite alternate; }
+  @keyframes fogMove { from { transform: translateX(-9%); } to { transform: translateX(9%); } }
+  #lvBg .aur { position: absolute; left: -20%; width: 140%; height: 38vh; filter: blur(28px); opacity: .7;
+    animation: auroraMove 7s ease-in-out infinite alternate; }
+  #lvBg .aur1 { top: 2%; background: linear-gradient(90deg, transparent, #4dffb0bb, #6b8bffbb, transparent); }
+  #lvBg .aur2 { top: 14%; background: linear-gradient(90deg, transparent, #ff6bd6aa, #4dd6ffaa, transparent); animation-delay: -3.5s; }
+  @keyframes auroraMove { from { transform: translateX(-9%) skewX(-8deg); opacity: .45; } to { transform: translateX(9%) skewX(8deg); opacity: .9; } }
+  /* 森林、雪地的背景偏暗：標題改白字、說明文字加底色，避免看不清楚 */
+  body.lv-forest h1, body.lv-snow h1 { color: #fff; text-shadow: 0 2px 8px #000a; }
+  body.lv-forest .hint, body.lv-snow .hint { background: #fffd; color: #4a3322; padding: 4px 14px; border-radius: 999px; }
+  body.dark.lv-forest .hint, body.dark.lv-snow .hint { background: #2a2f55dd; color: #e8e2f5; }
+  body.nofx #lvBg *, body.nofx #lvBg .p { animation: none !important; }
+  @media (prefers-reduced-motion: reduce) { #lvBg *, #lvBg .p { animation: none !important; } }
+  /* 打到貓咪：貓咪氣到發抖（動畫放在 svg，取代擠壓動畫；關閉動態效果時不加） */
+  .cell.angry .mole svg { transform-origin: 50% 100%; animation: furious .08s ease-in-out infinite alternate; }
+  @keyframes furious { from { transform: rotate(-6deg) scale(1.08); } to { transform: rotate(6deg) scale(1.08); } }
+  .hole-front { position: absolute; left: 4%; right: 4%; bottom: 3%; height: 26%; background: #8a5a35; border-radius: 50%;
+    clip-path: inset(45% 0 0 0); pointer-events: none; }
+  .pop { position: absolute; left: 50%; top: 20%; font-size: 36px; font-weight: 900; pointer-events: none;
+    color: #ff7a00; text-shadow: 0 2px 0 #fff, 0 0 6px #fff; transform: translateX(-50%);
+    animation: popIn .28s cubic-bezier(.34,1.56,.64,1), pop .7s forwards; }
+  .pop.bad { color: #e03c3c; font-size: 30px; white-space: nowrap; }
+  .pop.gold { color: #e0a800; font-size: 46px; }
+  .pop.bomb { color: #e03c3c; font-size: 36px; white-space: nowrap; }
+  @keyframes popIn { from { transform: translateX(-50%) scale(.3); } to { transform: translateX(-50%) scale(1); } }
+
+  /* 打擊回饋（只動畫面）：擠壓彈回、爆炸彈出、格子閃光、全螢幕閃光 */
+  .mole svg.fx-squash { transform-origin: 50% 100%; animation: squash .36s cubic-bezier(.34,1.56,.64,1); }
+  .mole svg.fx-boom { transform-origin: 50% 60%; animation: boomPop .42s cubic-bezier(.34,1.56,.64,1); }
+  @keyframes squash { from { transform: scale(1.35, .6); } to { transform: scale(1, 1); } }
+  @keyframes boomPop { 0% { transform: scale(.5); } 60% { transform: scale(1.4); } 100% { transform: scale(1); } }
+  .cell.fx-white::after, .cell.fx-gold::after, .cell.fx-red::after { content: ""; position: absolute; inset: 0;
+    pointer-events: none; border-radius: 50%; animation: flash .28s forwards; }
+  .cell.fx-white::after { background: radial-gradient(circle, #fffd 0%, #fff0 70%); }
+  .cell.fx-gold::after { background: radial-gradient(circle, #ffe14dee 0%, #ffe14d00 72%); }
+  .cell.fx-red::after { background: radial-gradient(circle, #ff5a5acc 0%, #ff5a5a00 72%); }
+  #fxFlash { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 5; }
+  #fxFlash.go { animation: fullFlash .3s ease-out; }
+  @keyframes fullFlash { from { opacity: .55; } to { opacity: 0; } }
+  /* 炸彈爆炸：格子震動＋閃光（動畫放在 .cell，避免與 .mole 的 transform 衝突） */
+  .cell.boom { animation: shake .35s; }
+  .cell.boom::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: 50%;
+    background: radial-gradient(circle, #fffc 0%, #ff7a0088 40%, transparent 70%); animation: flash .35s forwards; }
+  @keyframes shake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-6px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(4px); } }
+  @keyframes flash { to { opacity: 0; } }
+  @keyframes pop { to { top: -10%; opacity: 0; } }
+  .star { transform-box: fill-box; transform-origin: center; animation: spin .6s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #combo { height: 36px; margin: 0 0 6px; font-size: 26px; font-weight: 900; color: #ff5a1f;
+    text-shadow: 0 2px 0 #fff, 0 0 8px #fff; opacity: 0; }
+  #combo.show { opacity: 1; animation: comboPop .25s ease-out; }
+  @keyframes comboPop { from { transform: scale(1.6); } to { transform: scale(1); } }
+  .hint { margin: 14px; font-size: 14px; color: #6b5440; }
+  button {
+    font: inherit; font-size: 22px; font-weight: 700; padding: 10px 34px; border: 0; border-radius: 999px;
+    background: #ff8fa3; color: #fff; box-shadow: 0 4px 0 #d9657b; cursor: pointer;
+  }
+  button:active { transform: translateY(3px); box-shadow: 0 1px 0 #d9657b; }
+  #overlay { position: fixed; inset: 0; background: #0007; display: flex; align-items: center; justify-content: center; }
+  #overlay.hidden { display: none; }
+  .card { background: #fff; border-radius: 24px; padding: 28px 40px; text-align: center; max-width: 88vw; }
+  .card h2 { margin: 0 0 8px; font-size: 28px; }
+  .card p { margin: 6px 0 18px; line-height: 1.6; }
+  #final { font-size: 44px; font-weight: 900; color: #ff7a00; }
+  .card.hidden { display: none; }
+  .btns { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+  .btns button { width: 100%; max-width: 240px; padding: 10px 24px; }
+  .btns button.sub { background: #8fb8ff; box-shadow: 0 4px 0 #6590d4; }
+  .btns button.sub:active { box-shadow: 0 1px 0 #6590d4; }
+  @media (max-width: 420px) {
+    .card { padding: 24px 18px; } h1 { font-size: 26px; }
+    .hud { gap: 8px; } .box { min-width: 0; padding: 8px 14px; }   /* 窄螢幕：三個資訊框不超出畫面 */
+  }
+
+  /* 排行榜 */
+  #boardList li { margin: 2px 0; padding: 2px 8px; border-radius: 8px; word-break: break-all; }
+  #boardList li.me { background: #ffe08a; color: #4a3322; font-weight: 900; }
+  #boardInfo { font-weight: 700; }
+
+  /* 闖關模式：關卡標示列（單局模式時隱藏） */
+  #levelBar { display: none; margin: 0 0 8px; padding: 4px 18px; background: #fff; border-radius: 999px;
+    font-size: 18px; font-weight: 700; box-shadow: 0 3px 0 #0002; }
+  body.dark #levelBar { background: #2a2f55; color: #e8e2f5; }
+
+  /* 深色模式切換按鈕（固定在右上角，浮在結果視窗之上） */
+  #themeBtn { position: fixed; top: 12px; right: 12px; z-index: 20; width: 46px; height: 46px; padding: 0;
+    font-size: 22px; line-height: 46px; background: #fff; color: #4a3322; box-shadow: 0 3px 0 #0003; }
+  #themeBtn:active { box-shadow: 0 1px 0 #0003; }
+  /* 動態效果開關（震動與閃光），固定在左上角，避免窄螢幕壓到標題 */
+  #fxBtn { position: fixed; top: 12px; left: 12px; z-index: 20; width: 46px; height: 46px; padding: 0;
+    font-size: 22px; line-height: 46px; background: #fff; color: #4a3322; box-shadow: 0 3px 0 #0003; }
+  #fxBtn:active { box-shadow: 0 1px 0 #0003; }
+  #fxBtn.off { opacity: .5; text-decoration: line-through; }
+  body.dark #fxBtn { background: #2a2f55; box-shadow: 0 3px 0 #0006; }
+  #night { opacity: 0; transition: opacity .4s; }
+  body { transition: background .4s, color .4s; }
+
+  /* 深色模式：夜晚版背景與介面 */
+  body.dark { background: #1b1f3b; color: #e8e2f5; }
+  body.dark #night { opacity: .62; }
+  body.dark .box, body.dark .card { background: #2a2f55; color: #e8e2f5; }
+  body.dark .box small { color: #b3add0; }
+  body.dark .hint { color: #cfc8e8; }
+  body.dark .board { background: #3d7a47; box-shadow: 0 6px 0 #2b5934; }
+  body.dark #themeBtn { background: #2a2f55; box-shadow: 0 3px 0 #0006; }
+  body.dark #overlay { background: #000a; }
+
+  /* 闖關模式：三個關卡的盤面主題（草原／森林／雪地），深色模式各有對應色 */
+  body.lv-grass .board  { background: #7ad05f; box-shadow: 0 6px 0 #4c9a3c; }
+  body.lv-forest .board { background: #2f7d4a; box-shadow: 0 6px 0 #1f5733; }
+  body.lv-snow .board   { background: #dff1fb; box-shadow: 0 6px 0 #9cc4dc; }
+  body.dark.lv-grass .board  { background: #3d7a47; box-shadow: 0 6px 0 #2b5934; }
+  body.dark.lv-forest .board { background: #1f5a37; box-shadow: 0 6px 0 #143b25; }
+  body.dark.lv-snow .board   { background: #5d7f99; box-shadow: 0 6px 0 #3f5a70; }
+</style>
+</head>
+<body>
+<!-- 夏威夷風背景：夕陽、海、沙灘、椰子樹、朱槿花（純 SVG） -->
+<svg id="bg" viewBox="0 0 800 600" preserveAspectRatio="xMidYMid slice" aria-hidden="true"
+     style="position:fixed;inset:0;width:100%;height:100%;z-index:-1">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff6fa5"/><stop offset=".45" stop-color="#ff9e5e"/><stop offset="1" stop-color="#ffe08a"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#27c4c9"/><stop offset="1" stop-color="#0e86b8"/>
+    </linearGradient>
+    <g id="palm">
+      <path d="M0 0 Q14 -120 -6 -250" fill="none" stroke="#8a5a35" stroke-width="16" stroke-linecap="round"/>
+      <g fill="#2f9e55" stroke="#1f7a40" stroke-width="2">
+        <path d="M-6 -250 Q-70 -300 -140 -250 Q-80 -270 -6 -250Z"/>
+        <path d="M-6 -250 Q-60 -330 -110 -320 Q-60 -300 -6 -250Z"/>
+        <path d="M-6 -250 Q10 -340 60 -350 Q20 -310 -6 -250Z"/>
+        <path d="M-6 -250 Q70 -310 140 -260 Q70 -270 -6 -250Z"/>
+        <path d="M-6 -250 Q-80 -240 -120 -190 Q-60 -220 -6 -250Z"/>
+        <path d="M-6 -250 Q60 -230 110 -180 Q50 -210 -6 -250Z"/>
+      </g>
+      <circle cx="-14" cy="-246" r="9" fill="#6b4226"/><circle cx="2" cy="-240" r="9" fill="#6b4226"/>
+    </g>
+    <g id="hibiscus">
+      <g fill="#ff3d6e">
+        <ellipse cx="0" cy="-16" rx="11" ry="16"/><ellipse cx="0" cy="-16" rx="11" ry="16" transform="rotate(72)"/>
+        <ellipse cx="0" cy="-16" rx="11" ry="16" transform="rotate(144)"/><ellipse cx="0" cy="-16" rx="11" ry="16" transform="rotate(216)"/>
+        <ellipse cx="0" cy="-16" rx="11" ry="16" transform="rotate(288)"/>
+      </g>
+      <circle r="6" fill="#ffd23f"/><path d="M0 0 L16 -22" stroke="#ffd23f" stroke-width="3"/>
+    </g>
+  </defs>
+  <rect width="800" height="600" fill="url(#sky)"/>
+  <circle cx="400" cy="330" r="85" fill="#fff3b0" opacity=".9"/>
+  <rect y="330" width="800" height="150" fill="url(#sea)"/>
+  <g fill="none" stroke="#fff" stroke-opacity=".6" stroke-width="3" stroke-linecap="round">
+    <path d="M60 370 q20 -10 40 0 t40 0"/><path d="M560 400 q20 -10 40 0 t40 0"/>
+    <path d="M300 430 q20 -10 40 0 t40 0"/><path d="M130 455 q20 -10 40 0 t40 0"/>
+  </g>
+  <path d="M0 470 Q200 440 400 462 T800 450 L800 600 L0 600Z" fill="#ffe3a6"/>
+  <use href="#palm" x="70" y="600" transform="translate(0,0)"/>
+  <use href="#palm" x="735" y="600" transform="translate(0,0) scale(1)"/>
+  <use href="#hibiscus" x="150" y="560"/><use href="#hibiscus" x="650" y="575" transform="rotate(20 650 575)"/>
+  <use href="#hibiscus" x="40" y="520" transform="scale(.8)" style="transform-origin:40px 520px"/>
+  <!-- 深色模式的夜色濾鏡 -->
+  <rect id="night" width="800" height="600" fill="#0b1030"/>
+</svg>
+<div id="lvBg" aria-hidden="true"></div>
+<button id="themeBtn" type="button" aria-label="切換深色模式" title="切換深色模式">🌙</button>
+<button id="fxBtn" type="button" aria-label="震動與閃光效果" title="關閉震動與閃光效果" aria-pressed="true">✨</button>
+<div id="fxFlash"></div>
+<h1>🌺 礦工小地鼠 🌴</h1>
+<div id="levelBar"></div>
+<div class="hud">
+  <div class="box"><small>分數</small><b id="score">0</b></div>
+  <div class="box"><small>剩餘時間</small><b id="time">15</b></div>
+  <div class="box"><small>最高分</small><b id="best">0</b></div>
+</div>
+<div id="combo"></div>
+<div class="board" id="board"></div>
+<div class="hint">點擊地鼠得 1 分，金色地鼠得 3 分！<b style="color:#e03c3c">不要打小貓咪，會扣 2 分！</b></div>
+
+<div id="overlay">
+  <div class="card" id="cardMain">
+    <h2 id="ovTitle">準備好了嗎？</h2>
+    <p id="ovText">15 秒內盡量打中冒出來的小地鼠，時間越接近，地鼠越快！<br>金色地鼠很稀有，打中得 3 分！<br>小貓咪是好朋友，打到會扣 2 分喔！</p>
+    <div id="finalWrap" style="display:none"><div id="final">0</div><p id="rank"></p></div>
+    <div class="btns">
+      <button id="startBtn">單局模式</button>
+      <button id="advBtn">闖關模式</button>
+      <button id="boardBtn" class="sub">排行榜</button>
+    </div>
+  </div>
+
+  <!-- 闖關：關卡簡介／過關／失敗共用 -->
+  <div class="card hidden" id="cardLevel">
+    <h2 id="lvTitle"></h2>
+    <p id="lvText"></p>
+    <div class="btns">
+      <button id="lvPrimary">開始</button>
+      <button id="lvSecondary" class="sub">回主選單</button>
+    </div>
+  </div>
+
+  <!-- 闖關：全部過關後輸入暱稱 -->
+  <div class="card hidden" id="cardName">
+    <h2>全部過關！🎉</h2>
+    <p>你的總分是 <b id="nameScore">0</b> 分<br>留下暱稱登上排行榜吧：</p>
+    <input id="nick" type="text" maxlength="8" placeholder="最多 8 個字" autocomplete="off"
+           style="font:inherit;font-size:18px;height:46px;padding:0 14px;width:100%;max-width:260px;border:2px solid #d9c3a5;border-radius:12px;text-align:center;margin-bottom:16px">
+    <div class="btns"><button id="nickBtn">送出</button></div>
+  </div>
+
+  <!-- 排行榜 -->
+  <div class="card hidden" id="cardBoard">
+    <h2>🏆 排行榜</h2>
+    <p id="boardInfo"></p>
+    <ol id="boardList" style="text-align:left;margin:0 0 18px;padding-left:28px;line-height:1.8"></ol>
+    <div class="btns"><button id="boardBack">返回</button></div>
+  </div>
+</div>
+
+<script>
+// 深色模式切換（記在 localStorage，key 為 moleTheme）
+(function () {
+  var btn = document.getElementById("themeBtn");
+  function apply(dark) {
+    document.body.classList.toggle("dark", dark);
+    btn.textContent = dark ? "☀️" : "🌙";
+  }
+  var saved = null;
+  try { saved = localStorage.getItem("moleTheme"); } catch (e) {}
+  apply(saved === "dark");
+  btn.addEventListener("click", function () {
+    var dark = !document.body.classList.contains("dark");
+    apply(dark);
+    try { localStorage.setItem("moleTheme", dark ? "dark" : "light"); } catch (e) {}
+  });
+})();
+</script>
+<script>
+(function () {
+  var DURATION = 15;       // 單局與闖關每關共用的秒數
+  var GOLD_CHANCE = 0.14;
+  var CAT_CHANCE = 0.18;   // 小貓咪出現機率
+  var CAT_PENALTY = 2;     // 打到貓咪扣幾分
+
+  // ===== 闖關模式參數（單局模式不使用）=====
+  var BOMB_PENALTY = 3;          // 打到炸彈扣幾分
+  var BOMB_CHANCE = 0.12;        // 第 3 關炸彈出現機率（與貓咪、金色互斥）
+  var BOARD_KEY = "moleLeaderboard"; // 排行榜的 localStorage key
+  var BOARD_MAX = 10;            // 排行榜保留前幾名
+  var NICK_MAX = 8;              // 暱稱字數上限
+  var RAMP_MAX = 0.30;           // 關內最多再加速（縮短間隔）的比例
+  // 關卡設定：target 過關分數；gapMin/gapRange 冒出間隔（毫秒）；stayMul 停留時間倍率；bomb 是否出現炸彈
+  var LEVELS = [
+    { name: "草原", theme: "lv-grass",  target: 8, gapMin: 700, gapRange: 300, stayMul: 1.00, bomb: false, tip: "🌸 暖身關，先熟悉手感！" },
+    { name: "森林", theme: "lv-forest", target: 13, gapMin: 550, gapRange: 300, stayMul: 0.85, bomb: false, tip: "🍄 夜晚的森林，地鼠變快了！" },
+    { name: "雪地", theme: "lv-snow",   target: 15, gapMin: 420, gapRange: 280, stayMul: 0.70, bomb: true,  tip: "❄️ 最後一關！超大炸彈會一直抖，看清楚再打！" }
+  ];
+  var mode = "single";           // 目前模式："single" 單局、"adventure" 闖關
+  var lvIndex = 0;               // 闖關目前是第幾關（從 0 開始）
+  var lvScores = [];             // 各關通過時的分數，lvScores[i] 為第 i 關
+
+  // 原創壯碩凶狠地鼠 SVG（無外部圖片）
+  function moleSVG(gold, dizzy) {
+    var body = gold ? "#f2c230" : "#8a5a3a";
+    var bodyDark = gold ? "#c99410" : "#5f3a22";
+    var bodyLight = gold ? "#ffe27a" : "#a8734d";
+    var belly = gold ? "#ffefa0" : "#d9b48a";
+    var hat = gold ? "#f4f4f4" : "#f2b705";
+    var hatDark = gold ? "#cfcfcf" : "#b98300";
+    var eyes = dizzy
+      ? '<g stroke="#1b0f08" stroke-width="6" stroke-linecap="round">' +
+          '<path d="M60 100 L82 122 M82 100 L60 122"/><path d="M118 100 L140 122 M140 100 L118 122"/></g>' +
+        '<g fill="#ffe14d" stroke="#e0a800" stroke-width="1.5"><path class="star" d="M30 22 l3 7 7 1 -5 5 1 8 -6 -4 -6 4 1 -8 -5 -5 7 -1z"/>' +
+        '<path class="star" d="M158 14 l3 7 7 1 -5 5 1 8 -6 -4 -6 4 1 -8 -5 -5 7 -1z"/></g>'
+      : // 圓亮亮的大眼睛（黑眼珠＋高光），搭配微彎的小眉毛
+        '<ellipse cx="72" cy="110" rx="12" ry="14" fill="#1b0f08"/><circle cx="76" cy="104" r="5" fill="#fff"/><circle cx="68" cy="116" r="2.4" fill="#fff"/>' +
+        '<ellipse cx="128" cy="110" rx="12" ry="14" fill="#1b0f08"/><circle cx="132" cy="104" r="5" fill="#fff"/><circle cx="124" cy="116" r="2.4" fill="#fff"/>' +
+        '<path d="M58 90 Q72 84 86 90 M114 90 Q128 84 142 90" fill="none" stroke="#5f3a22" stroke-width="5" stroke-linecap="round"/>';
+    var mouth = dizzy
+      ? '<ellipse cx="100" cy="148" rx="13" ry="10" fill="#4a1018"/><rect x="92" y="138" width="6" height="8" fill="#fff"/><rect x="102" y="138" width="6" height="8" fill="#fff"/>'
+      : // 開心的笑嘴＋一顆小門牙＋粉紅舌頭
+        '<path d="M74 140 Q100 170 126 140 Q100 150 74 140Z" fill="#7a2e3e" stroke="#1b0f08" stroke-width="3" stroke-linejoin="round"/>' +
+        '<path d="M94 146 H106 V154 Q100 157 94 154Z" fill="#fff" stroke="#1b0f08" stroke-width="1.5" stroke-linejoin="round"/>' +
+        '<path d="M90 158 Q100 152 110 158 Q100 166 90 158Z" fill="#ff8fab"/>';
+    var sparkle = gold
+      ? '<g fill="#fff"><path d="M16 40 l3 7 7 3 -7 3 -3 7 -3 -7 -7 -3 7 -3z"/><path d="M184 70 l2 5 5 2 -5 2 -2 5 -2 -5 -5 -2 5 -2z"/></g>' : '';
+    return '' +
+    '<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+      // 寬厚的肩膀與軀幹
+      '<path d="M4 200 Q0 140 34 128 Q100 108 166 128 Q200 140 196 200Z" fill="' + body + '"/>' +
+      // 胸肌與腹肌
+      '<path d="M52 150 Q76 138 98 152 Q98 184 70 188 Q50 180 52 150Z" fill="' + belly + '"/>' +
+      '<path d="M148 150 Q124 138 102 152 Q102 184 130 188 Q150 180 148 150Z" fill="' + belly + '"/>' +
+      '<path d="M100 150 L100 200" stroke="' + bodyDark + '" stroke-width="3"/>' +
+      // 鼓起的二頭肌手臂 + 握緊的拳頭
+      '<ellipse cx="22" cy="140" rx="24" ry="34" fill="' + bodyLight + '" stroke="' + bodyDark + '" stroke-width="3"/>' +
+      '<ellipse cx="178" cy="140" rx="24" ry="34" fill="' + bodyLight + '" stroke="' + bodyDark + '" stroke-width="3"/>' +
+      '<path d="M10 128 Q22 118 34 128" fill="none" stroke="' + bodyDark + '" stroke-width="3" stroke-linecap="round"/>' +
+      '<path d="M166 128 Q178 118 190 128" fill="none" stroke="' + bodyDark + '" stroke-width="3" stroke-linecap="round"/>' +
+      '<circle cx="20" cy="98" r="19" fill="' + body + '" stroke="' + bodyDark + '" stroke-width="3"/>' +
+      '<circle cx="180" cy="98" r="19" fill="' + body + '" stroke="' + bodyDark + '" stroke-width="3"/>' +
+      '<path d="M8 94 H32 M8 102 H32 M168 94 H192 M168 102 H192" stroke="' + bodyDark + '" stroke-width="2.5" stroke-linecap="round"/>' +
+      // 頭（方正厚實）
+      '<ellipse cx="100" cy="102" rx="62" ry="54" fill="' + body + '"/>' +
+      '<ellipse cx="36" cy="96" rx="12" ry="14" fill="' + bodyDark + '"/><ellipse cx="164" cy="96" rx="12" ry="14" fill="' + bodyDark + '"/>' +
+      // 口鼻部
+      '<ellipse cx="100" cy="132" rx="38" ry="26" fill="' + belly + '"/>' +
+      // 凹痕的礦工帽（壓得很低）
+      '<path d="M34 86 Q36 34 100 32 Q164 34 166 86 Z" fill="' + hat + '"/>' +
+      '<path d="M28 90 Q100 74 172 90 Q172 100 160 100 L40 100 Q28 100 28 90Z" fill="' + hatDark + '"/>' +
+      '<rect x="90" y="26" width="20" height="52" rx="6" fill="' + hatDark + '"/>' +
+      '<circle cx="100" cy="50" r="14" fill="#fff3a6" stroke="#4a3322" stroke-width="3"/><circle cx="100" cy="50" r="6" fill="#fff"/>' +
+      '<path d="M130 44 L142 52 L136 62" fill="none" stroke="' + hatDark + '" stroke-width="3" stroke-linecap="round"/>' +
+      // 粉紅腮紅
+      '<ellipse cx="50" cy="130" rx="13" ry="8" fill="#ff8fab" opacity=".8"/><ellipse cx="150" cy="130" rx="13" ry="8" fill="#ff8fab" opacity=".8"/>' +
+      eyes +
+      // 鼻子
+      '<ellipse cx="100" cy="124" rx="14" ry="9" fill="#2a1410"/><ellipse cx="96" cy="121" rx="4" ry="2" fill="#fff" opacity=".5"/>' +
+      mouth +
+      sparkle +
+    '</svg>';
+  }
+
+  var board = document.getElementById("board");
+  var scoreEl = document.getElementById("score");
+  var timeEl = document.getElementById("time");
+  var overlay = document.getElementById("overlay");
+  var startBtn = document.getElementById("startBtn");
+  var cells = [];
+  var score, timeLeft, running, tickTimer, spawnTimer;
+  var BEST_KEY = "moleBestScore";
+  var bestEl = document.getElementById("best");
+  var best = 0;
+  try { best = parseInt(localStorage.getItem(BEST_KEY), 10) || 0; } catch (e) {}
+  bestEl.textContent = best;
+  var streak = 0;                // 連續打中次數
+  var comboEl = document.getElementById("combo");
+  var COMBO_START = 5;            // 連續打中幾次開始 Combo
+  var RUSH_TIME = 4;              // 剩下幾秒倒數數字變紅（單局的速度改為整局逐步加快，見 stayFor／nextGap）
+  var SINGLE_RAMP_GAP = 0.5;      // 單局：到時間結束時，冒出間隔縮短的比例（0.5＝快一倍）
+  var SINGLE_RAMP_STAY = 0.35;    // 單局：到時間結束時，停留時間縮短的比例
+
+  function setStreak(n) {
+    streak = n;
+    if (n >= COMBO_START) {
+      comboEl.textContent = "Combo x" + n + (n > COMBO_START ? "（每次 +1 分）" : "");
+      comboEl.classList.remove("show"); void comboEl.offsetWidth; comboEl.classList.add("show");
+    } else {
+      comboEl.classList.remove("show");
+    }
+  }
+
+  for (var i = 0; i < 9; i++) {
+    var c = document.createElement("div");
+    c.className = "cell";
+    c.innerHTML = '<div class="hole-back"></div><div class="wrap"><div class="mole"></div></div><div class="hole-front"></div>';
+    c.state = { gold: false, timer: null };
+    board.appendChild(c);
+    cells.push(c);
+    (function (cell) {
+      cell.addEventListener("pointerdown", function (e) { hit(cell, e); });
+    })(c);
+  }
+
+  // 原創小貓咪（不能打！打到扣分）
+  // hurt 為真＝被打中後「生氣」的樣子：臉漲紅、豎瞳瞪眼、斜眉、露牙、頭上冒 💢
+  function catSVG(hurt) {
+    var eyes = hurt
+      ? '<ellipse cx="68" cy="112" rx="12" ry="10" fill="#fff"/><ellipse cx="68" cy="112" rx="3.5" ry="9" fill="#d11a1a"/>' +
+        '<ellipse cx="132" cy="112" rx="12" ry="10" fill="#fff"/><ellipse cx="132" cy="112" rx="3.5" ry="9" fill="#d11a1a"/>' +
+        '<path d="M46 92 L88 108" stroke="#2b1a10" stroke-width="8" stroke-linecap="round"/>' +
+        '<path d="M154 92 L112 108" stroke="#2b1a10" stroke-width="8" stroke-linecap="round"/>' +
+        '<text x="140" y="62" font-size="38" text-anchor="middle">💢</text>'
+      : '<ellipse cx="66" cy="110" rx="10" ry="12" fill="#2b1a10"/><circle cx="69" cy="105" r="4" fill="#fff"/>' +
+        '<ellipse cx="134" cy="110" rx="10" ry="12" fill="#2b1a10"/><circle cx="137" cy="105" r="4" fill="#fff"/>';
+    return '<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+      '<ellipse cx="46" cy="176" rx="17" ry="12" fill="#fff"/><ellipse cx="154" cy="176" rx="17" ry="12" fill="#fff"/>' +
+      '<ellipse cx="100" cy="130" rx="76" ry="66" fill="' + (hurt ? "#ffb59e" : "#fff4e6") + '" stroke="' + (hurt ? "#e0524a" : "#e8c9a6") + '" stroke-width="3"/>' +
+      '<path d="M32 98 L30 30 L84 66Z" fill="#fff4e6" stroke="#e8c9a6" stroke-width="3" stroke-linejoin="round"/>' +
+      '<path d="M168 98 L170 30 L116 66Z" fill="#fff4e6" stroke="#e8c9a6" stroke-width="3" stroke-linejoin="round"/>' +
+      '<path d="M42 82 L41 46 L68 66Z" fill="#ffb3c1"/><path d="M158 82 L159 46 L132 66Z" fill="#ffb3c1"/>' +
+      '<path d="M100 66 L88 84 L112 84Z" fill="#ffb86b"/><path d="M70 76 L74 90 L60 86Z" fill="#ffb86b"/><path d="M130 76 L126 90 L140 86Z" fill="#ffb86b"/>' +
+      eyes +
+      '<ellipse cx="48" cy="132" rx="13" ry="8" fill="#ff8fab" opacity=".85"/><ellipse cx="152" cy="132" rx="13" ry="8" fill="#ff8fab" opacity=".85"/>' +
+      '<path d="M94 128 L106 128 L100 136Z" fill="#ff7a96"/>' +
+      (hurt ? '<path d="M78 148 Q100 138 122 148 Q100 176 78 148Z" fill="#7a1020" stroke="#2b1a10" stroke-width="3" stroke-linejoin="round"/>' +
+              '<path d="M82 146 L88 162 L95 145Z M118 146 L112 162 L105 145Z" fill="#fff" stroke="#2b1a10" stroke-width="1.5" stroke-linejoin="round"/>'
+            : '<path d="M100 136 Q92 148 84 142 M100 136 Q108 148 116 142" fill="none" stroke="#2b1a10" stroke-width="3" stroke-linecap="round"/>') +
+      '<g stroke="#b9a58c" stroke-width="2.5" stroke-linecap="round"><path d="M22 124 L50 128 M22 140 L50 136 M178 124 L150 128 M178 140 L150 136"/></g>' +
+      '</svg>';
+  }
+
+  // 炸彈（只在闖關第 3 關出現，打到扣分）
+  function bombSVG(boom) {
+    var face = boom
+      ? '<g stroke="#fff" stroke-width="6" stroke-linecap="round"><path d="M70 100 L90 120 M90 100 L70 120"/><path d="M110 100 L130 120 M130 100 L110 120"/></g>' +
+        '<path d="M80 150 Q100 138 120 150" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>'
+      : '<ellipse cx="76" cy="114" rx="11" ry="13" fill="#fff"/><circle cx="79" cy="116" r="5" fill="#111"/>' +
+        '<ellipse cx="124" cy="114" rx="11" ry="13" fill="#fff"/><circle cx="121" cy="116" r="5" fill="#111"/>' +
+        '<path d="M60 94 L92 106 M140 94 L108 106" stroke="#fff" stroke-width="7" stroke-linecap="round"/>' +
+        '<path d="M78 152 Q100 136 122 152" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>';
+    var burst = boom
+      ? '<path d="M100 8 L116 44 L156 26 L142 66 L190 76 L150 100 L186 134 L140 128 L146 176 L108 146 L94 190 L82 146 L40 172 L56 126 L10 118 L50 96 L16 58 L60 62 L58 20 L88 48Z" fill="#ffb300" stroke="#e03c3c" stroke-width="4" stroke-linejoin="round"/>'
+      : '';
+    var fuse = boom ? '' :
+      '<path d="M100 52 Q102 28 128 26" fill="none" stroke="#8a5a35" stroke-width="6" stroke-linecap="round"/>' +
+      '<g fill="#ffd23f" stroke="#ff7a00" stroke-width="2"><path class="star" d="M132 12 l3 8 8 2 -7 5 2 8 -6 -5 -7 5 2 -8 -7 -5 8 -2z"/></g>';
+    return '<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+      burst +
+      '<circle cx="100" cy="120" r="' + (boom ? 54 : 64) + '" fill="#2b2b33" stroke="#111" stroke-width="4"/>' +
+      (boom ? '' : '<ellipse cx="72" cy="86" rx="14" ry="8" fill="#fff" opacity=".25" transform="rotate(-30 72 86)"/>' +
+                   '<rect x="80" y="46" width="40" height="22" rx="5" fill="#666" stroke="#111" stroke-width="3"/>') +
+      fuse + face +
+    '</svg>';
+  }
+
+  function showMole(cell, gold, stay, cat, bomb) {
+    cell.state.gold = gold;
+    cell.state.cat = !!cat;
+    cell.state.bomb = !!bomb;
+    cell.classList.toggle("gold-big", !!gold && !cat && !bomb);
+    cell.classList.toggle("bomb-big", !!bomb);
+    cell.querySelector(".mole").innerHTML = bomb ? bombSVG(false) : cat ? catSVG(false) : moleSVG(gold);
+    cell.classList.remove("hit");
+    cell.classList.add("up");
+    cell.state.timer = setTimeout(function () {
+      if (running && !cat && !bomb && cell.classList.contains("up")) setStreak(0); // 地鼠跑掉，連擊中斷（貓咪、炸彈離開不算）
+      hideMole(cell);
+    }, stay);
+  }
+  function hideMole(cell) {
+    clearTimeout(cell.state.timer);
+    cell.classList.remove("up", "hit", "boom", "angry", "fx-white", "fx-gold", "fx-red");
+  }
+
+  // ===== 打擊回饋（只動畫面，不影響計分、計時與機率）=====
+  var FX_KEY = "moleFx";                          // 記住玩家是否關閉動態效果（"off"）
+  var SHAKE_DECAY = 1.4;                          // 震動每秒衰減量（trauma 從 1 到 0 約 0.7 秒）
+  var SHAKE_X = 14, SHAKE_Y = 10, SHAKE_ROLL = 1.4; // 盤面震動的最大位移（px）與傾斜（度）
+  var fxOn = !(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches); // 系統要求減少動態時預設關閉
+  try { var savedFx = localStorage.getItem(FX_KEY); if (savedFx) fxOn = savedFx !== "off"; } catch (e) {}
+  var trauma = 0, shakeT = 0, shakeLast = 0, shakeRaf = 0;
+  var fxBtn = document.getElementById("fxBtn");
+  var flashEl = document.getElementById("fxFlash"), lastFlash = -1000;
+
+  // 衰減式畫面震動：只動盤面外框的 transform，不動格子的點擊判定；用真實時間衰減
+  function addTrauma(amount) {
+    if (!fxOn) return;
+    trauma = Math.min(1, trauma + amount);
+    if (!shakeRaf) { shakeLast = performance.now(); shakeRaf = requestAnimationFrame(shakeStep); }
+  }
+  function shakeStep(now) {
+    var dt = (now - shakeLast) / 1000; shakeLast = now;
+    trauma = Math.max(0, trauma - SHAKE_DECAY * dt);
+    if (trauma <= 0) { board.style.transform = ""; shakeRaf = 0; return; }   // 結束一定回到原位
+    var s = trauma * trauma; shakeT += dt * 30;
+    board.style.transform = "translate(" + (SHAKE_X * s * Math.sin(shakeT * 1.7)).toFixed(1) + "px," +
+      (SHAKE_Y * s * Math.sin(shakeT * 2.3)).toFixed(1) + "px) rotate(" + (SHAKE_ROLL * s * Math.sin(shakeT * 1.1)).toFixed(2) + "deg)";
+    shakeRaf = requestAnimationFrame(shakeStep);
+  }
+  function stopShake() {
+    trauma = 0;
+    if (shakeRaf) { cancelAnimationFrame(shakeRaf); shakeRaf = 0; }
+    board.style.transform = "";
+  }
+
+  // 全螢幕閃光（只給炸彈）；兩次之間至少間隔 400ms，每秒不超過 3 次（WCAG 2.3.1）
+  function fullFlash(color) {
+    var now = performance.now();
+    if (!fxOn || now - lastFlash < 400) return;
+    lastFlash = now;
+    flashEl.style.background = color;
+    flashEl.classList.remove("go"); void flashEl.offsetWidth; flashEl.classList.add("go");
+  }
+
+  // 依事件分級：一般地鼠＝中、金色／貓咪＝中大、炸彈＝最大
+  // 闖關限定：打中時飛出主題小表情（草原花、森林落葉、雪地雪花），純裝飾
+  var BURST_EMOJI = { "lv-grass": ["🌸", "🌼", "🍀"], "lv-forest": ["🍂", "🍄", "✨"], "lv-snow": ["❄️", "⭐", "✨"] };
+  function burst(cell, kind) {
+    if (mode !== "adventure") return;
+    var set = kind === "bomb" ? ["💥", "🔥", "⭐"] : kind === "cat" ? ["💢", "💢"] : BURST_EMOJI[LEVELS[lvIndex].theme];
+    var n = kind === "gold" || kind === "bomb" ? 8 : 5;
+    for (var i = 0; i < n; i++) {
+      var s = document.createElement("span");
+      s.className = "burst";
+      s.textContent = set[i % set.length];
+      var a = Math.PI * 2 * i / n + Math.random() * 0.6, d = 50 + Math.random() * 40;
+      s.style.setProperty("--dx", Math.round(Math.cos(a) * d) + "px");
+      s.style.setProperty("--dy", Math.round(Math.sin(a) * d - 20) + "px");
+      cell.appendChild(s);
+      (function (el) { setTimeout(function () { el.remove(); }, 750); })(s);
+    }
+  }
+
+  function feedback(cell, kind) {
+    if (!fxOn) return;
+    burst(cell, kind);
+    var svg = cell.querySelector(".mole svg");
+    if (kind === "bomb") {
+      addTrauma(1); fullFlash("#ffb347");
+      if (svg) svg.classList.add("fx-boom");
+      return;
+    }
+    if (svg) svg.classList.add("fx-squash");
+    if (kind === "cat") { addTrauma(0.8); cell.classList.add("fx-red"); }
+    else if (kind === "gold") { addTrauma(0.9); cell.classList.add("fx-gold"); }
+    else { addTrauma(0.6); cell.classList.add("fx-white"); }
+  }
+
+  function applyFx() {
+    fxBtn.classList.toggle("off", !fxOn);
+    fxBtn.setAttribute("aria-pressed", String(fxOn));
+    fxBtn.title = fxOn ? "關閉震動與閃光效果" : "開啟震動與閃光效果";
+    document.body.classList.toggle("nofx", !fxOn);   // 關閉動態效果時，闖關背景也靜止
+    if (!fxOn) stopShake();
+  }
+  fxBtn.addEventListener("click", function () {
+    fxOn = !fxOn; applyFx();
+    try { localStorage.setItem(FX_KEY, fxOn ? "on" : "off"); } catch (e) {}
+  });
+  applyFx();
+
+  function hit(cell, e) {
+    if (!running) return;
+    if (!cell.classList.contains("up")) { setStreak(0); return; } // 點到空洞，連擊中斷
+    if (cell.classList.contains("hit")) return;
+    if (cell.state.bomb) {                         // 打到炸彈：扣分（最低 0）、連擊中斷、爆炸
+      score = Math.max(0, score - BOMB_PENALTY);
+      scoreEl.textContent = score;
+      setStreak(0);
+      clearTimeout(cell.state.timer);
+      cell.querySelector(".mole").innerHTML = bombSVG(true);
+      cell.classList.add("hit");
+      if (fxOn) cell.classList.add("boom");          // 格子震動與閃光（關閉動態效果時不加）
+      feedback(cell, "bomb");
+      var xp = document.createElement("div");
+      xp.className = "pop bomb";
+      xp.textContent = "-" + BOMB_PENALTY + " 轟！";
+      cell.appendChild(xp);
+      setTimeout(function () { xp.remove(); }, 700);
+      cell.state.timer = setTimeout(function () { hideMole(cell); }, 450);
+      return;
+    }
+    if (cell.state.cat) {                          // 打到貓咪：扣分、連擊中斷
+      score = Math.max(0, score - CAT_PENALTY);
+      scoreEl.textContent = score;
+      setStreak(0);
+      clearTimeout(cell.state.timer);
+      cell.querySelector(".mole").innerHTML = catSVG(true);
+      cell.classList.add("hit");
+      if (fxOn) cell.classList.add("angry");         // 貓咪氣到發抖（關閉動態效果時不加）
+      feedback(cell, "cat");
+      var bp = document.createElement("div");
+      bp.className = "pop bad";
+      bp.textContent = "-" + CAT_PENALTY + " 😾 哈！";
+      cell.appendChild(bp);
+      setTimeout(function () { bp.remove(); }, 700);
+      cell.state.timer = setTimeout(function () { hideMole(cell); }, 450);
+      return;
+    }
+    var bonus = streak >= COMBO_START ? 1 : 0;   // 已達 Combo 後每次多 +1
+    var pts = (cell.state.gold ? 3 : 1) + bonus;
+    score += pts;
+    scoreEl.textContent = score;
+    setStreak(streak + 1);
+    clearTimeout(cell.state.timer);
+    cell.querySelector(".mole").innerHTML = moleSVG(cell.state.gold, true); // 暈眩表情
+    cell.classList.add("hit");
+    feedback(cell, cell.state.gold ? "gold" : "normal");
+    var p = document.createElement("div");
+    p.className = "pop" + (cell.state.gold ? " gold" : "");
+    p.textContent = "+" + pts;
+    cell.appendChild(p);
+    setTimeout(function () { p.remove(); }, 700);
+    cell.state.timer = setTimeout(function () { hideMole(cell); }, 450);
+  }
+
+  // 闖關模式的關內漸進加速倍率：關卡剛開始 1.0，到結束時降到 1 - RAMP_MAX（越小越快）
+  function progress() {                // 這局已進行的比例，0（剛開始）到 1（時間到）
+    return Math.min(DURATION, Math.max(0, DURATION - timeLeft)) / DURATION;
+  }
+  function rampNow() { return 1 - RAMP_MAX * progress(); }
+
+  // 地鼠停留時間（毫秒）。單局：原公式（最後 RUSH_TIME 秒 ×0.7）；闖關：依關卡倍率與關內加速
+  function stayFor(gold) {
+    var stay = gold ? 650 + Math.random() * 250 : 750 + Math.random() * 500;
+    if (mode === "adventure") return stay * LEVELS[lvIndex].stayMul * rampNow();
+    return stay * (1 - SINGLE_RAMP_STAY * progress());   // 單局：隨時間逐步縮短停留時間
+  }
+
+  // 下一隻冒出前的間隔（毫秒）。單局：原公式（最後 RUSH_TIME 秒明顯變快）；闖關：依關卡基礎間隔與關內加速，不套用最後加速階段
+  function nextGap() {
+    if (mode === "adventure") {
+      var lv = LEVELS[lvIndex];
+      return (lv.gapMin + Math.random() * lv.gapRange) * rampNow();
+    }
+    return (600 + Math.random() * 350) * (1 - SINGLE_RAMP_GAP * progress());   // 單局：隨時間逐步縮短間隔
+  }
+
+  function spawn() {
+    if (!running) return;
+    var free = cells.filter(function (c) { return !c.classList.contains("up"); });
+    if (free.length) {
+      var cell = free[Math.floor(Math.random() * free.length)];
+      // 炸彈只在闖關且該關有炸彈時才判斷（單局不消耗額外亂數）；與貓咪、金色互斥
+      var isBomb = mode === "adventure" && LEVELS[lvIndex].bomb && Math.random() < BOMB_CHANCE;
+      var isCat = !isBomb && Math.random() < CAT_CHANCE;
+      var gold = !isBomb && !isCat && Math.random() < GOLD_CHANCE;
+      showMole(cell, gold, stayFor(gold), isCat, isBomb);
+    }
+    spawnTimer = setTimeout(spawn, nextGap());
+  }
+
+  // 建立闖關背景的動態場景（只做一次；元素的位置、大小、速度隨機，用負的延遲讓它一開始就在畫面中）
+  (function buildLvBg() {
+    function r(a, b) { return a + Math.random() * (b - a); }
+    function items(cls, emoji, n, o) {
+      var h = "";
+      for (var i = 0; i < n; i++) {
+        var e = Array.isArray(emoji) ? emoji[i % emoji.length] : emoji;
+        h += '<span class="p ' + cls + '" style="left:' + r(0, 100).toFixed(1) + '%;' +
+          (o.top ? "top:" + r(o.top[0], o.top[1]).toFixed(1) + "%;" : "") +
+          "font-size:" + r(o.size[0], o.size[1]).toFixed(0) + "px;animation-duration:" + r(o.dur[0], o.dur[1]).toFixed(1) +
+          "s;animation-delay:-" + r(0, o.dur[1]).toFixed(1) + 's">' + e + "</span>";
+      }
+      return h;
+    }
+    var grass = '<span class="hill" style="left:-15%"></span><span class="hill" style="left:45%;background:#6ccb4e"></span>' +
+      items("sun", "☀️", 1, { size: [120, 120], dur: [40, 40] }) +
+      items("cloud", "☁️", 6, { top: [2, 38], size: [70, 130], dur: [40, 80] }) +
+      items("bfly", "🦋", 5, { top: [40, 75], size: [28, 40], dur: [10, 18] }) +
+      items("fall", "🌸", 10, { size: [18, 28], dur: [8, 14] });
+    var forest = '<span class="fog" style="top:35%"></span><span class="fog" style="top:60%;animation-delay:-6s"></span>' +
+      items("tree", "🌲", 8, { size: [130, 200], dur: [3, 5] }) +
+      items("ff", "✨", 16, { top: [20, 90], size: [14, 24], dur: [3, 7] }) +
+      items("fall", ["🍃", "🍂"], 9, { size: [20, 30], dur: [9, 15] });
+    var snow = '<span class="aur aur1"></span><span class="aur aur2"></span>' +
+      '<span class="p" style="left:8%;top:6%;font-size:70px">🌙</span>' +
+      items("tree", "🏔️", 3, { size: [170, 230], dur: [1, 1] }) +
+      items("fall", "❄️", 30, { size: [12, 30], dur: [6, 14] });
+    document.getElementById("lvBg").innerHTML = '<div class="lb lb-grass">' + grass + '</div><div class="lb lb-forest">' + forest +
+      '</div><div class="lb lb-snow">' + snow + "</div>";
+  })();
+
+  var MAIN_TEXT_HTML =document.getElementById("ovText").innerHTML; // 開始畫面原本的說明文字（回主選單時還原）
+
+  // 切換開始視窗裡的卡片：一次只顯示一張
+  function showCard(id) {
+    ["cardMain", "cardLevel", "cardName", "cardBoard"].forEach(function (cid) {
+      document.getElementById(cid).classList.toggle("hidden", cid !== id);
+    });
+  }
+
+  // 統一清理：進入任何模式或關卡前，清掉計時器、盤面、連擊與關卡主題
+  function resetRun() {
+    clearInterval(tickTimer); clearTimeout(spawnTimer);
+    cells.forEach(hideMole);
+    setStreak(0);
+    stopShake();                                   // 盤面震動立即回到原位
+    document.body.classList.remove("lv-grass", "lv-forest", "lv-snow");
+    var bar = document.getElementById("levelBar");
+    if (bar) bar.style.display = "none";
+  }
+
+  // 每秒倒數一次（單局與闖關共用）；倒數到 0 時呼叫 end()
+  function startTick() {
+    tickTimer = setInterval(function () {
+      timeLeft--;
+      timeEl.textContent = timeLeft;
+      if (timeLeft <= RUSH_TIME) timeEl.classList.add("low");
+      if (timeLeft <= 0) end();
+    }, 1000);
+  }
+
+  function start() {
+    mode = "single";
+    score = 0; timeLeft = DURATION; running = true; resetRun();
+    scoreEl.textContent = 0; timeEl.textContent = timeLeft; timeEl.classList.remove("low");
+    overlay.classList.add("hidden");
+    startTick();
+    spawn();
+  }
+
+  // ===== 闖關流程 =====
+  var lvBar = document.getElementById("levelBar");
+  var lvAction = function () {};   // 關卡卡片主按鈕目前要做的事
+
+  // 顯示關卡卡片（簡介／過關／失敗共用）
+  function showLvCard(title, html, primaryText, primaryFn) {
+    document.getElementById("lvTitle").textContent = title;
+    document.getElementById("lvText").innerHTML = html;   // 內容皆為程式內建文字與數字
+    document.getElementById("lvPrimary").textContent = primaryText;
+    lvAction = primaryFn;
+    showCard("cardLevel");
+    overlay.classList.remove("hidden");
+  }
+
+  function totalScore() {
+    return lvScores.reduce(function (a, b) { return a + (b || 0); }, 0);
+  }
+
+  // 回到主選單（還原開始畫面的文字，並離開闖關）
+  function showMainMenu() {
+    running = false; mode = "single"; resetRun();
+    document.getElementById("ovTitle").textContent = "準備好了嗎？";
+    document.getElementById("ovText").innerHTML = MAIN_TEXT_HTML;
+    document.getElementById("finalWrap").style.display = "none";
+    startBtn.textContent = "單局模式";
+    showCard("cardMain");
+    overlay.classList.remove("hidden");
+  }
+
+  function showLevelIntro() {
+    var lv = LEVELS[lvIndex];
+    var extra = lv.bomb ? '<br><b style="color:#e03c3c">小心炸彈！打到會扣 ' + BOMB_PENALTY + ' 分</b>' : "";
+    showLvCard("第 " + (lvIndex + 1) + " 關・" + lv.name,
+      DURATION + " 秒內拿到 <b>" + lv.target + "</b> 分才能過關！<br>" + lv.tip + extra, "開始", startLevel);
+  }
+
+  function startAdventure() {
+    mode = "adventure"; lvIndex = 0; lvScores = []; running = false;
+    resetRun();
+    showLevelIntro();
+  }
+
+  function startLevel() {
+    var lv = LEVELS[lvIndex];
+    score = 0; timeLeft = DURATION; running = true; resetRun();
+    document.body.classList.add(lv.theme);
+    lvBar.textContent = "第 " + (lvIndex + 1) + " 關 " + lv.name + "　目標 " + lv.target + " 分";
+    lvBar.style.display = "block";
+    scoreEl.textContent = 0; timeEl.textContent = timeLeft; timeEl.classList.remove("low");
+    overlay.classList.add("hidden");
+    startTick();
+    spawn();
+  }
+
+  // 一關結束：達標則過關（最後一關進全破），否則失敗可重玩
+  function levelEnd() {
+    running = false;
+    clearInterval(tickTimer); clearTimeout(spawnTimer);
+    cells.forEach(hideMole);
+    setStreak(0);
+    var lv = LEVELS[lvIndex];
+    if (score >= lv.target) {
+      lvScores[lvIndex] = score;                 // 重玩時以最後通過的那次為準
+      if (lvIndex < LEVELS.length - 1) {
+        showLvCard("第 " + (lvIndex + 1) + " 關過關！🎉",
+          "本關得分 <b>" + score + "</b> 分（目標 " + lv.target + " 分）", "下一關", function () {
+            lvIndex++; showLevelIntro();
+          });
+      } else {
+        allClear();
+      }
+    } else {
+      showLvCard("挑戰失敗",
+        "本關得分 <b>" + score + "</b> 分，還差 " + (lv.target - score) + " 分（目標 " + lv.target + " 分）",
+        "重玩該關", startLevel);
+    }
+  }
+
+  // ===== 排行榜（localStorage，key 為 moleLeaderboard；不可用時退回記憶體）=====
+  var memBoard = [];
+
+  // 讀取並驗證：壞資料視為空榜；名稱只當純文字、截斷到 NICK_MAX 字
+  function loadBoard() {
+    var raw, arr;
+    try { raw = localStorage.getItem(BOARD_KEY); } catch (e) { return memBoard.slice(); }
+    try { arr = JSON.parse(raw); } catch (e) { arr = null; }
+    if (!Array.isArray(arr)) return [];
+    var list = [];
+    arr.forEach(function (it) {
+      if (!it || typeof it !== "object") return;
+      var s = Number(it.score);
+      if (!isFinite(s)) return;
+      list.push({
+        name: String(it.name == null ? "" : it.name).slice(0, NICK_MAX) || "無名礦工",
+        score: Math.floor(s),
+        date: String(it.date || "").slice(0, 10)
+      });
+    });
+    list.sort(function (a, b) { return b.score - a.score; });
+    return list.slice(0, BOARD_MAX);
+  }
+
+  function saveBoard(list) {
+    memBoard = list.slice();
+    try { localStorage.setItem(BOARD_KEY, JSON.stringify(list)); } catch (e) {}
+  }
+
+  function todayStr() {
+    var d = new Date(), p = function (n) { return (n < 10 ? "0" : "") + n; };
+    return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+  }
+
+  // 新增一筆成績，回傳名次（1 起算）；沒進前 BOARD_MAX 名回傳 -1。同分者先達成的排前面
+  function addScore(name, sc) {
+    var list = loadBoard(), pos = list.length;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].score < sc) { pos = i; break; }
+    }
+    list.splice(pos, 0, { name: name, score: sc, date: todayStr() });
+    list = list.slice(0, BOARD_MAX);
+    saveBoard(list);
+    return pos < BOARD_MAX ? pos + 1 : -1;
+  }
+
+  // 畫出排行榜；一律用 textContent，不拼 innerHTML（暱稱是使用者輸入）
+  function renderBoard(highlightRank, info) {
+    var ol = document.getElementById("boardList"), list = loadBoard();
+    ol.textContent = "";
+    list.forEach(function (it, i) {
+      var li = document.createElement("li");
+      li.textContent = it.name + "　" + it.score + " 分";
+      if (i + 1 === highlightRank) li.className = "me";
+      ol.appendChild(li);
+    });
+    document.getElementById("boardInfo").textContent =
+      info || (list.length ? "" : "還沒有紀錄，快去挑戰闖關模式吧！");
+  }
+
+  function showBoard(highlightRank, info) {
+    renderBoard(highlightRank, info);
+    showCard("cardBoard");
+    overlay.classList.remove("hidden");
+  }
+
+  // 全部過關：輸入暱稱
+  function allClear() {
+    document.getElementById("nameScore").textContent = totalScore();
+    var nick = document.getElementById("nick");
+    nick.value = "";
+    showCard("cardName");
+    overlay.classList.remove("hidden");
+    nick.focus();
+  }
+
+  function submitNick() {
+    var name = document.getElementById("nick").value.trim().slice(0, NICK_MAX) || "無名礦工";
+    var rank = addScore(name, totalScore());
+    showBoard(rank, rank > 0 ? "🎉 恭喜！你是第 " + rank + " 名" : "這次沒有進前 " + BOARD_MAX + " 名，再挑戰一次吧！");
+  }
+
+  function end() {
+    if (mode === "adventure") { levelEnd(); return; }
+    running = false;
+    clearInterval(tickTimer); clearTimeout(spawnTimer);
+    cells.forEach(hideMole);
+    document.getElementById("ovTitle").textContent = "時間到！";
+    document.getElementById("ovText").textContent = "你這局的得分是：";
+    document.getElementById("finalWrap").style.display = "block";
+    document.getElementById("final").textContent = score + " 分";
+    var newRecord = score > best;
+    if (newRecord) {
+      best = score; bestEl.textContent = best;
+      try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) {}
+    }
+    document.getElementById("rank").textContent = newRecord ? "🎉 新紀錄！最高分更新為 " + best + " 分" :
+      score >= 21 ? "太厲害了，你是打地鼠大師！🏆" :
+      score >= 12 ?"很不錯喔，再接再厲！👍" : "多練習幾次會更好，再玩一次吧！💪";
+    startBtn.textContent = "再玩一次";
+    showCard("cardMain");
+    overlay.classList.remove("hidden");
+  }
+
+  startBtn.addEventListener("click", start);
+  document.getElementById("advBtn").addEventListener("click", startAdventure);
+  document.getElementById("lvPrimary").addEventListener("click", function () { lvAction(); });
+  document.getElementById("lvSecondary").addEventListener("click", showMainMenu);
+  document.getElementById("nickBtn").addEventListener("click", submitNick);
+  document.getElementById("nick").addEventListener("keydown", function (e) { if (e.key === "Enter") submitNick(); });
+  document.getElementById("boardBtn").addEventListener("click", function () { showBoard(-1, ""); });
+  document.getElementById("boardBack").addEventListener("click", showMainMenu);
+  // 供自動檢查使用（原有欄位保留；adventure 為闖關模式的檢查入口）
+  window.__game = {
+    cells: cells, start: start, getScore: function () { return score; },
+    adventure: {
+      start: startAdventure,
+      getState: function () { return { mode: mode, lvIndex: lvIndex, lvScores: lvScores.slice(), running: running, score: score }; },
+      getBoard: loadBoard
+    }
+  };
+})();
+</script>
+</body>
+</html>
